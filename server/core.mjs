@@ -265,6 +265,14 @@ function markInputs(doc, depts, name, stamp, byOf) {
 /* ---------- 담당자 저장: 본인 부서 지표만 반영 ---------- */
 function mergeForDept(current, submitted, deptStr, who, meName) {
   const myDepts = splitDepts(deptStr);
+  // 부서별로 '내 이름이 담당자 칸에 하나라도 있는지' (없으면 대리 입력으로 보고 부서 전체 수정 허용)
+  const mineAny = {};
+  myDepts.forEach((d) => {
+    mineAny[d] = (current.indices || []).some((ix) => (ix.items || []).some((it) => ownersOf(it, d).includes(meName)));
+  });
+  // 이 행을 내가 고칠 수 있나: 내 부서이고, (담당자 칸이 비었거나 / 내 이름이 있거나 / 부서에 내 이름이 전혀 없으면)
+  const can = (deptOfRow, ownerOfRow) => splitDepts(deptOfRow).some((d) => myDepts.includes(d) &&
+    (!mineAny[d] || !namesOf(ownerOfRow).length || namesOf(ownerOfRow).includes(meName)));
   const hit = (d) => splitDepts(d).some((x) => myDepts.includes(x));
   const stamp = kstIso();
   const next = JSON.parse(JSON.stringify(current));
@@ -275,8 +283,9 @@ function mergeForDept(current, submitted, deptStr, who, meName) {
   next.indices.forEach((ix) => ix.items.forEach((it) => {
     const s = sub[it.id];
     if (!s) return;
-    const ownItem = hit(it.dept);
-    const mySubs = (it.subs || []).filter((sb) => hit(sb.dept));
+    const mySubs = (it.subs || []).filter((sb) => can(sb.dept, sb.owner));
+    // 지표 행(상태·비고 등): 세부운영지수가 있으면 그중 하나라도 내가 담당일 때만
+    const ownItem = can(it.dept, it.owner) && (!(it.subs || []).length || mySubs.length > 0);
     if (!ownItem && !mySubs.length) return; // 본인 부서와 관계없는 지표는 그대로
     const snap = () => JSON.stringify([it.current, it.status, it.note || "", it.owner || "", (it.subs || []).map((x) => [x.value, x.owner || "", x.note || ""])]);
     const before = snap();
