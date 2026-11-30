@@ -235,8 +235,35 @@ async function issue(store, user, remember) {
   return sign({ id: user.id, env: !!user.env, v: pinVer(user), exp: Date.now() + ms }, await secretOf(store));
 }
 
+/* ---------- 부서별 입력 기록 ----------
+   담당자 칸(지표·세부운영지수)에 내 이름이 있으면 그 지표만 '입력 완료'로 기록합니다.
+   담당자 칸이 비어 있는 지표, 또는 그 부서 어디에도 내 이름이 없으면(대리 입력 등) 부서 지표 전체를 기록합니다. */
+function namesOf(s) { return String(s || "").split(/\s*[,·/]\s*/).map((x) => x.trim()).filter(Boolean); }
+function ownersOf(it, d) {
+  const out = [];
+  if (splitDepts(it.dept).includes(d)) out.push(...namesOf(it.owner));
+  (it.subs || []).forEach((sb) => { if (splitDepts(sb.dept).includes(d)) out.push(...namesOf(sb.owner)); });
+  return out;
+}
+function relatedTo(it, d) { return splitDepts(it.dept).includes(d) || (it.subs || []).some((sb) => splitDepts(sb.dept).includes(d)); }
+function markInputs(doc, depts, name, stamp, byOf) {
+  const counted = new Set();
+  depts.forEach((d) => {
+    const items = [];
+    (doc.indices || []).forEach((ix) => (ix.items || []).forEach((it) => { if (relatedTo(it, d)) items.push(it); }));
+    const mineAny = items.some((it) => ownersOf(it, d).includes(name));
+    items.forEach((it) => {
+      const ow = ownersOf(it, d);
+      if (mineAny && ow.length && !ow.includes(name)) return; // 같은 부서 다른 담당자의 지표
+      it.inputs = Object.assign({}, it.inputs || {}, { [d]: { at: stamp, by: byOf(d) } });
+      counted.add(it.short || it.name);
+    });
+  });
+  return [...counted];
+}
+
 /* ---------- 담당자 저장: 본인 부서 지표만 반영 ---------- */
-function mergeForDept(current, submitted, deptStr, who) {
+function mergeForDept(current, submitted, deptStr, who, meName) {
   const myDepts = splitDepts(deptStr);
   const hit = (d) => splitDepts(d).some((x) => myDepts.includes(x));
   const stamp = kstIso();
@@ -275,10 +302,8 @@ function mergeForDept(current, submitted, deptStr, who) {
     // 값이 그대로여도 저장하면 '이번에 확인·입력함'으로 기록 (부서별 입력 현황용)
     it.inputAt = stamp;
     it.inputBy = who;
-    const rec = {};
-    myDepts.forEach((d) => { if (splitDepts(it.dept).includes(d) || (it.subs || []).some((sb) => splitDepts(sb.dept).includes(d))) rec[d] = { at: stamp, by: who }; });
-    it.inputs = Object.assign({}, it.inputs || {}, rec);
   }));
+  markInputs(next, myDepts, meName, stamp, () => who);
   return { next, changed };
 }
 
@@ -395,14 +420,8 @@ export async function handle(req, { store, ip, path: forcedPath, platform }) {
       const myDepts = pick.length ? pick : splitDepts(me.dept);
       if (!myDepts.length) return json(400, { error: "담당 부서가 지정되어 있지 않습니다. 가입자 관리에서 부서를 지정해 주세요." });
       const current = await readCurrent(store);
-      const stamp = kstIso(), counted = [];
-      current.indices.forEach((ix) => ix.items.forEach((it) => {
-        const rec = {};
-        myDepts.forEach((d) => {
-          if (splitDepts(it.dept).includes(d) || (it.subs || []).some((sb) => splitDepts(sb.dept).includes(d))) rec[d] = { at: stamp, by: `${me.name} (${d})` };
-        });
-        if (Object.keys(rec).length) { it.inputs = Object.assign({}, it.inputs || {}, rec); counted.push(it.short || it.name); }
-      }));
+      const stamp = kstIso();
+      const counted = markInputs(current, myDepts, me.name, stamp, (d) => `${me.name} (${d})`);
       if (!counted.length) return json(400, { error: "담당 부서에 해당하는 지표가 없습니다." });
       current.meta.updatedAt = kstIso();
       current.meta.updatedBy = `${me.name} (${myDepts.join(', ')}, 변경사항 없음 확인)`;
@@ -423,7 +442,7 @@ export async function handle(req, { store, ip, path: forcedPath, platform }) {
 
       if (!me.admin) {
         // 담당자: 본인 부서 지표의 현재값·상태·비고만 최신 자료에 반영 (다른 부서·기본 정보·문구는 무시)
-        const { next, changed } = mergeForDept(current, doc, me.dept, `${me.name} (${me.dept})`);
+        const { next, changed } = mergeForDept(current, doc, me.dept, `${me.name} (${me.dept})`, me.name);
         const backupId = changed.length ? await archive(store, current, "저장 전 자료") : null;
         next.meta.updatedAt = kstIso();
         next.meta.updatedBy = `${me.name} (${me.dept})`;
@@ -449,14 +468,10 @@ export async function handle(req, { store, ip, path: forcedPath, platform }) {
         if (p && p.inputs) it.inputs = p.inputs; else delete it.inputs;
         if (same) { if (p.inputAt) { it.inputAt = p.inputAt; it.inputBy = p.inputBy; } else { delete it.inputAt; delete it.inputBy; } }
         else { it.inputAt = stamp; it.inputBy = adminName; }
-        // 관리자가 저장하면 자기 담당 부서(예: 기획팀, IR센터)와 관리부서 필터에서 고른 부서의 지표는
-        // 일부만 고쳤거나 값이 그대로여도 그 부서 전체를 '입력(확인)'으로 기록
-        [...new Set(splitDepts(me.dept).concat(splitDepts(asDept)))].forEach((d) => {
-          if (splitDepts(it.dept).includes(d) || (it.subs || []).some((sb) => splitDepts(sb.dept).includes(d))) {
-            it.inputs = Object.assign({}, it.inputs || {}, { [d]: { at: stamp, by: `${me.name} (${d})` } });
-          }
-        });
       }));
+      // 관리자가 저장하면 자기 담당 부서(예: 기획팀, IR센터)와 관리부서 필터에서 고른 부서의 지표를
+      // 값이 그대로여도 '입력(확인)'으로 기록 (담당자 칸에 이름이 있으면 그 지표만)
+      markInputs(doc, [...new Set(splitDepts(me.dept).concat(splitDepts(asDept)))], me.name, stamp, (d) => `${me.name} (${d})`);
       doc.meta.updatedAt = kstIso();
       doc.meta.updatedBy = adminName;
       await store.setJSON(KEY_CURRENT, doc);
