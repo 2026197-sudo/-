@@ -187,7 +187,7 @@
         '<span class="desc">' + esc(K.dotDate(ist.since)) + ' 이후 각 부서 담당자가 저장하거나 [변경사항 없음]으로 확인한 기준 · ' + ist.list.length + '개 부서 중 ' + doneN + '개 입력 완료</span></div><ul>';
       ist.list.forEach(function (g) {
         var lab = g.level === 'done' ? '입력 완료' : g.level === 'part' ? '일부 입력' : '미입력';
-        var missing = g.items.filter(function (x) { return !x.ok; }).map(function (x) { return x.name; });
+        var missing = g.items.filter(function (x) { return !x.ok; }).map(function (x) { return x.name + (x.owner ? '(' + x.owner + ')' : ''); });
         html += '<li class="in-' + g.level + '"><span class="in-dot" aria-hidden="true"></span><span class="in-dept">' + esc(g.dept) + '</span>' +
           '<span class="in-state">' + lab + ' <span class="dim">' + g.done + '/' + g.items.length + '</span></span>' +
           '<span class="in-last dim">' + (g.last ? '최근 ' + esc(K.clockText(new Date(g.last)).slice(0, 10)) + (g.by ? ' · ' + esc(g.by) : '') : '담당자 입력 기록 없음') +

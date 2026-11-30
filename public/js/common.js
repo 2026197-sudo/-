@@ -494,7 +494,10 @@
         var rec = (it.inputs && it.inputs[dept]) || null;
         var at = rec ? String(rec.at || '') : '', by = rec ? rec.by : '';
         var ok = at && at.slice(0, 10) >= since;
-        g.items.push({ name: it.short || it.name, ok: !!ok, at: at, by: by || '' });
+        var owners = [];
+        if (String(it.dept || '').split(/\s*[,·\/]\s*/).indexOf(dept) >= 0 && it.owner) owners.push(it.owner);
+        (it.subs || []).forEach(function (sb) { if (String(sb.dept || '').split(/\s*[,·\/]\s*/).indexOf(dept) >= 0 && sb.owner && owners.indexOf(sb.owner) < 0) owners.push(sb.owner); });
+        g.items.push({ name: it.short || it.name, ok: !!ok, at: at, by: by || '', owner: owners.join(', ') });
         if (ok) g.done++;
         if (at && (!g.last || at > g.last)) { g.last = at; g.by = by || ''; }
       });
