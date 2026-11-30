@@ -52,6 +52,21 @@
       (o.cap ? '<span class="cap">' + esc(o.cap) + '</span>' : '') + '</div></div>';
   }
 
+  /* 기한(분기 마지막 날) 안에 입력했는지 */
+  function onTime(at, end) {
+    var day = K.clockText(new Date(at)).slice(0, 10).replace(/\./g, '-');
+    if (!end) return '';
+    if (day <= end) return '<b class="ontime ok">기한 내</b> ';
+    var late = Math.round((new Date(day + 'T00:00:00+09:00') - new Date(end + 'T00:00:00+09:00')) / 86400000);
+    return '<b class="ontime late">기한 후 ' + late + '일</b> ';
+  }
+  function tally(ist) {
+    if (!ist) return '';
+    var n = { done: 0, part: 0, none: 0 };
+    ist.list.forEach(function (g) { n[g.level]++; });
+    return '<p class="alarm-tally">' + ist.q + '분기 입력 현황: 완료 <b>' + n.done + '</b> · 일부 <b>' + n.part + '</b> · 미입력 <b>' + n.none + '</b> (전체 ' + ist.list.length + '개 부서) <a href="#dept">부서별로 보기</a></p>';
+  }
+
   /* 분기 실적 입력 알림 */
   function alarmTitle(a) {
     var when = a.days > 0 ? 'D-' + a.days : a.days === 0 ? '오늘 마감 기준일' : '분기 종료 ' + (-a.days) + '일 지남';
@@ -190,7 +205,7 @@
         var missing = g.items.filter(function (x) { return !x.ok; }).map(function (x) { return x.name + (x.owner ? '(' + x.owner + ')' : ''); });
         html += '<li class="in-' + g.level + '"><span class="in-dot" aria-hidden="true"></span><span class="in-dept">' + esc(g.dept) + '</span>' +
           '<span class="in-state">' + lab + ' <span class="dim">' + g.done + '/' + g.items.length + '</span></span>' +
-          '<span class="in-last dim">' + (g.last ? '최근 ' + esc(K.clockText(new Date(g.last)).slice(0, 10)) + (g.by ? ' · ' + esc(g.by) : '') : '담당자 입력 기록 없음') +
+          '<span class="in-last dim">' + (g.last ? onTime(g.last, ist.end) + '최근 ' + esc(K.clockText(new Date(g.last)).slice(0, 10)) + (g.by ? ' · ' + esc(g.by) : '') : '담당자 입력 기록 없음') +
           (missing.length && g.level === 'part' ? ' · 남은 지표: ' + esc(missing.join(', ')) : '') + '</span></li>';
       });
       html += '</ul></div>';
@@ -292,7 +307,7 @@
     }
     html += '</div></div><div id="schedule" class="box"><div class="box-head"><h3>일정</h3></div><div class="box-body">';
     var sch = K.scheduleOf(data, r, now);
-    if (alarm) html += alarmBox(alarm, true);
+    if (alarm) html += alarmBox(alarm, true) + tally(ist);
     sch.open.forEach(function (e) {
       var d = K.daysUntil(e.date, now), dd = '';
       if (d !== null) dd = d > 0 ? ' (D-' + d + ')' : ' (오늘)';
