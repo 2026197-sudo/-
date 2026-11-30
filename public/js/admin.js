@@ -16,6 +16,19 @@
     (it.subs || []).forEach(function (sb) { splitDepts(sb.dept).forEach(function (d) { set[d] = true; }); });
     return Object.keys(set);
   }
+  /* 담당자별 수정 제한: 내 부서이면서 (담당자 칸이 비었거나 / 내 이름이 있거나 / 그 부서 어디에도 내 이름이 없으면) */
+  function namesOf(v) { return String(v || '').split(/\s*[,·\/]\s*/).map(function (x) { return x.trim(); }).filter(Boolean); }
+  function mineAnyIn(d) {
+    return data.indices.some(function (ix) { return ix.items.some(function (it) {
+      if (splitDepts(it.dept).indexOf(d) >= 0 && namesOf(it.owner).indexOf(me.name) >= 0) return true;
+      return (it.subs || []).some(function (sb) { return splitDepts(sb.dept).indexOf(d) >= 0 && namesOf(sb.owner).indexOf(me.name) >= 0; });
+    }); });
+  }
+  function canEdit(dept, owner) {
+    if (me.admin) return true;
+    var mds = myDepts(), names = namesOf(owner);
+    return splitDepts(dept).some(function (d) { return mds.indexOf(d) >= 0 && (!mineAnyIn(d) || !names.length || names.indexOf(me.name) >= 0); });
+  }
   function minePart(it) { var mds = myDepts(); return me.admin || itemDepts(it).some(function (d) { return mds.indexOf(d) >= 0; }); }
   /* 세부운영지수로 현재값 계산 (서버와 같은 규칙: 합계, 유지율은 B ÷ A × 100) */
   function subsValue(it) {
@@ -204,7 +217,8 @@
       html += '<tr class="group-row"><td colspan="7">' + esc(ix.name) + '</td></tr>';
       ix.items.forEach(function (it, j) {
         if (!minePart(it)) return; // 본인 부서와 관계없는 지표는 담당자 화면에 그리지 않음
-        var id = 'i' + i + '_' + j, own = mine(it.dept), hasSubs = (it.subs || []).length > 0;
+        var hasSubs = (it.subs || []).length > 0, id = 'i' + i + '_' + j;
+        var own = canEdit(it.dept, it.owner) && (!hasSubs || it.subs.some(function (sb) { return canEdit(sb.dept, sb.owner); }));
         var calcNote = hasSubs ? (it.calc === 'ratio' ? 'B ÷ A × 100 자동 계산' : '세부 합계 자동 계산') : '';
         html += '<tr class="item-row" data-dept="' + esc(itemDepts(it).join(', ')) + '"><th scope="row" style="background:none;font-weight:600;color:var(--ink);white-space:normal"><label for="' + id + '-cur">' + esc(it.name) + ' <span class="dim small">(' + esc(it.unit) + ')</span></label></th>' +
           '<td class="r dim">' + K.fmt(it.targets.y2) + '</td>' +
@@ -216,14 +230,14 @@
           '<td><textarea class="cell-input wide ev" id="' + id + '-note" rows="1" aria-label="' + esc(it.name) + ' 비고(문서번호·증빙)"' + dis(own) + '>' + esc(it.note || '') + '</textarea></td>' +
           '<td><input class="cell-input wide" id="' + id + '-dept" type="text" aria-label="' + esc(it.name) + ' 관리부서" value="' + esc(it.dept) + '"' + (me.admin ? '' : ' readonly') + '></td></tr>';
         (it.subs || []).forEach(function (sb, k) {
-          var sid = id + '_s' + k, ownSub = mine(sb.dept);
+          var sid = id + '_s' + k, ownSub = canEdit(sb.dept, sb.owner);
           html += '<tr class="sub-row" data-dept="' + esc(sb.dept) + '" data-item="' + id + '">' +
             '<th scope="row" style="background:none;white-space:normal">' + (me.admin
               ? '<input class="cell-input wide sub-name" id="' + sid + '-name" type="text" aria-label="세부운영지수 이름" value="' + esc(sb.name) + '">'
               : '<label for="' + sid + '-val" class="sub-name">' + esc(sb.name) + '</label>') + '</th>' +
             '<td></td>' +
             '<td><input class="cell-input num sub-val" id="' + sid + '-val" type="number" step="any" value="' + (sb.value === null || sb.value === undefined ? '' : esc(sb.value)) + '"' + dis(ownSub) + '></td>' +
-            '<td class="small dim">' + (ownSub ? '' : '해당 부서 입력') + '</td>' +
+            '<td class="small dim">' + (ownSub ? '' : (mine(sb.dept) ? '담당자 입력' : '해당 부서 입력')) + '</td>' +
             '<td><input class="cell-input mid" id="' + sid + '-owner" type="text" aria-label="' + esc(sb.name) + ' 담당자" value="' + esc(sb.owner || '') + '" maxlength="40"' + dis(ownSub) + '></td>' +
             '<td><textarea class="cell-input wide ev" id="' + sid + '-note" rows="1" aria-label="' + esc(sb.name) + ' 비고(문서번호·증빙)"' + dis(ownSub) + '>' + esc(sb.note || '') + '</textarea></td>' +
             '<td><input class="cell-input wide" id="' + sid + '-dept" type="text" aria-label="' + esc(sb.name) + ' 부서" value="' + esc(sb.dept || '') + '"' + (me.admin ? '' : ' readonly') + '></td></tr>';
@@ -567,7 +581,7 @@
     me = user;
     document.getElementById('roleNote').innerHTML = me.admin
       ? '<b>' + esc(me.name) + '</b> (관리자)로 로그인했습니다. 모든 지표와 기본 정보, 대시보드 문구, 가입자를 고칠 수 있습니다.'
-      : '<b>' + esc(me.name) + '</b> (' + esc(me.dept) + ')로 로그인했습니다. <b>' + esc(me.dept) + '</b> 관리 지표의 현재값·상태·비고만 저장됩니다. 다른 항목은 기획팀(IR센터)에 요청해 주세요.';
+      : '<b>' + esc(me.name) + '</b> (' + esc(me.dept) + ')로 로그인했습니다. <b>' + esc(me.dept) + '</b> 관리 지표 중 <b>담당자 칸에 본인 이름이 있는 행</b>(담당자가 비어 있는 행 포함)만 입력·저장됩니다. 다른 담당자의 행은 회색으로 잠겨 있습니다. 다른 항목은 기획팀(IR센터)에 요청해 주세요.';
     ['metaSec', 'textSec', 'histSec', 'usersSec'].forEach(function (id) { document.getElementById(id).hidden = !me.admin; });
     load().catch(function () { msg('저장소에 연결할 수 없습니다. 잠시 후 새로고침해 주세요.'); });
     if (me.admin) { loadHistory(); loadUsers(); }
