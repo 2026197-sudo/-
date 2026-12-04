@@ -111,6 +111,127 @@
 
   /* ---------- 시트 ---------- */
   var COLS = 'ABCDEFGHIJ';
+  /* 시트 하나를 XML로: cells{ref:{v,st,f}}, 열 문자 목록, 열 너비, 고정할 머리 행 수 */
+  function sheetXml(cells, merges, heights, cols, widths, maxRow, freeze, S) {
+    var rowsXml = '';
+    for (var rr = 1; rr <= maxRow; rr++) {
+      var rowCells = '';
+      for (var ci = 0; ci < cols.length; ci++) {
+        var ref = cols[ci] + rr, c = cells[ref];
+        if (!c) continue;
+        var s = S.get(c.st);
+        if (c.f) {
+          var isStr = typeof c.v === 'string';
+          rowCells += '<c r="' + ref + '" s="' + s + '"' + (isStr ? ' t="str"' : '') + '><f>' + x(c.f) + '</f>' +
+            (c.v === null || c.v === undefined ? '' : '<v>' + x(c.v) + '</v>') + '</c>';
+        } else if (c.v === null || c.v === undefined || c.v === '') {
+          rowCells += '<c r="' + ref + '" s="' + s + '"/>';
+        } else if (typeof c.v === 'number') {
+          rowCells += '<c r="' + ref + '" s="' + s + '"><v>' + c.v + '</v></c>';
+        } else {
+          rowCells += '<c r="' + ref + '" s="' + s + '" t="inlineStr"><is><t xml:space="preserve">' + x(c.v) + '</t></is></c>';
+        }
+      }
+      rowsXml += '<row r="' + rr + '"' + (heights[rr] ? ' ht="' + heights[rr] + '" customHeight="1"' : '') + '>' + rowCells + '</row>';
+    }
+    var lastCol = cols[cols.length - 1];
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:' + lastCol + maxRow + '"/>' +
+      '<sheetViews><sheetView workbookViewId="0" showGridLines="0" zoomScale="100"><pane ySplit="' + freeze + '" topLeftCell="A' + (freeze + 1) + '" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
+      '<sheetFormatPr defaultRowHeight="16.5"/>' +
+      '<cols>' + widths.map(function (w, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; }).join('') + '</cols>' +
+      '<sheetData>' + rowsXml + '</sheetData>' +
+      (merges.length ? '<mergeCells count="' + merges.length + '">' + merges.map(function (mm) { return '<mergeCell ref="' + mm + '"/>'; }).join('') + '</mergeCells>' : '') +
+      '<printOptions horizontalCentered="1"/>' +
+      '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>' +
+      '<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>' +
+      '</worksheet>';
+  }
+
+  /* 시트2 '성과지표 세부현황': 지표명 | 세부지수 | 세부운영지수 | 현재값 | 부서 | 담당 | 비고 (세부지수마다 계) */
+  function buildDetail(data, r, S, year) {
+    var cols = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+    var cells = {}, merges = [], heights = {};
+    var C_IN = 'A6A6A6', C_BLUE = '1F3FBF', HEAD = 'D9E1F2', SUM = 'FFF2CC';
+    var set = function (ref, v, st, f) { cells[ref] = { v: v, st: st || {}, f: f }; };
+    var numFmt = function (v) { return v !== null && v !== undefined && !Number.isInteger(Number(v)) ? '0.0#' : '#,##0'; };
+    var rowH = function (txt) { // 비고 칸(너비 60) 줄 수로 행 높이 추정
+      var n = String(txt || '').split('\n').reduce(function (acc, ln) { return acc + Math.max(1, Math.ceil(ln.length / 36)); }, 0);
+      return Math.max(20, Math.min(220, 15 * n + 5));
+    };
+    var total = 2;
+    r.indices.forEach(function (ix) { ix.items.forEach(function (it) { total += (it.subs || []).length ? it.subs.length + 1 : 1; }); });
+    var bd = function (col, row) {
+      var t = ['thin', C_IN];
+      return { left: col === 'A' ? ['medium', C_BLUE] : t, right: col === 'G' ? ['medium', C_BLUE] : t,
+        top: row === 1 ? ['medium', C_BLUE] : row === 2 ? ['medium', '000000'] : t, bottom: row === total ? ['medium', C_BLUE] : t };
+    };
+    var st = function (col, row, extra) { return Object.assign({ border: bd(col, row) }, extra || {}); };
+
+    set('A1', year + '학년도 전문대학 혁신지원사업 자율성과지표 세부지수 현황', st('A', 1, { font: { b: true, sz: 16 } }));
+    cols.slice(1).forEach(function (c) { set(c + '1', '', st(c, 1)); });
+    merges.push('A1:G1'); heights[1] = 36;
+    var heads = { A: '지표명', B: '세부지수', C: '세부운영지수', D: '현재값', E: '부서', F: '담당', G: '비고 (문서번호·증빙)' };
+    cols.forEach(function (c) { set(c + '2', heads[c], st(c, 2, { fill: HEAD, font: { b: true } })); });
+    heights[2] = 22;
+
+    var row = 3;
+    r.indices.forEach(function (ix) {
+      var ixStart = row;
+      ix.items.forEach(function (it) {
+        var cur = it.state === 'missing' ? null : K.num(it.current);
+        var tag = it.state === 'pending' ? '[측정 전] ' : it.state === 'missing' ? '[미입력] ' : '';
+        var title = it.name + '(' + it.unit + ')';
+        var subs = it.subs || [];
+        if (subs.length) {
+          var s0 = row;
+          subs.forEach(function (sb) {
+            var v = K.num(sb.value);
+            set('A' + row, '', st('A', row));
+            set('B' + row, title, st('B', row, { align: { h: 'center', wrap: true } }));
+            set('C' + row, sb.name, st('C', row, { align: { h: 'left', wrap: true } }));
+            set('D' + row, v, st('D', row, { fmt: numFmt(v) }));
+            set('E' + row, sb.dept || '', st('E', row, { align: { h: 'center', shrink: true } }));
+            set('F' + row, sb.owner || '', st('F', row, { align: { h: 'center', shrink: true } }));
+            set('G' + row, sb.note || '', st('G', row, { align: { h: 'left', wrap: true } }));
+            heights[row] = rowH(sb.note);
+            row++;
+          });
+          merges.push('B' + s0 + ':B' + (row - 1));
+          // 계 행
+          var Y = { fill: SUM, font: { b: true } };
+          var f = it.calc === 'ratio' && subs.length >= 2 ? 'IF(OR(D' + s0 + '="",D' + (s0 + 1) + '=""),"",ROUND(D' + (s0 + 1) + '/D' + s0 + '*100,1))' : 'SUM(D' + s0 + ':D' + (row - 1) + ')';
+          set('A' + row, '', st('A', row));
+          set('B' + row, it.name + (it.calc === 'ratio' ? ' 계 (B÷A×100)' : ' 계'), st('B', row, Y));
+          set('C' + row, '', st('C', row, Y));
+          set('D' + row, cur, st('D', row, Object.assign({ fmt: it.calc === 'ratio' ? '0.0' : numFmt(cur) }, Y)), f);
+          set('E' + row, splitDept(it.dept), st('E', row, { align: { h: 'center', shrink: true } }));
+          set('F' + row, it.owner || '', st('F', row, { align: { h: 'center', shrink: true } }));
+          set('G' + row, tag + (it.note || ''), st('G', row, { align: { h: 'left', wrap: true } }));
+          merges.push('B' + row + ':C' + row);
+          heights[row] = rowH(tag + (it.note || ''));
+          row++;
+        } else {
+          set('A' + row, '', st('A', row));
+          set('B' + row, title, st('B', row, { align: { h: 'left', wrap: true } }));
+          set('C' + row, '', st('C', row));
+          set('D' + row, cur, st('D', row, { fmt: numFmt(cur) }));
+          set('E' + row, splitDept(it.dept), st('E', row, { align: { h: 'center', shrink: true } }));
+          set('F' + row, it.owner || '', st('F', row, { align: { h: 'center', shrink: true } }));
+          set('G' + row, tag + (it.note || ''), st('G', row, { align: { h: 'left', wrap: true } }));
+          merges.push('B' + row + ':C' + row);
+          heights[row] = rowH(tag + (it.note || ''));
+          row++;
+        }
+      });
+      set('A' + ixStart, String(ix.name).replace(/(.)혁신지수$/, '$1\n혁신지수'), st('A', ixStart, { align: { h: 'center', wrap: true } }));
+      merges.push('A' + ixStart + ':A' + (row - 1));
+    });
+    function splitDept(d) { return d || ''; }
+    return { xml: sheetXml(cells, merges, heights, cols, [14, 30, 30, 10, 18, 14, 60], row - 1, 2, S), maxRow: row - 1 };
+  }
+
   function build(data) {
     K.normalize(data);
     var m = data.meta, r = K.compute(data), S = new Styles();
@@ -198,51 +319,19 @@
       { font: { sz: 9, color: '595959' }, align: { h: 'left', wrap: true } });
     merges.push('A' + note + ':J' + note); heights[note] = 30;
 
-    // 시트 XML
-    var rowsXml = '';
     var maxRow = note;
-    for (var rr = 1; rr <= maxRow; rr++) {
-      var rowCells = '';
-      for (var ci = 0; ci < COLS.length; ci++) {
-        var ref = COLS[ci] + rr, c = cells[ref];
-        if (!c) continue;
-        var s = S.get(c.st);
-        if (c.f) {
-          var isStr = typeof c.v === 'string';
-          rowCells += '<c r="' + ref + '" s="' + s + '"' + (isStr ? ' t="str"' : '') + '><f>' + x(c.f) + '</f>' +
-            (c.v === null || c.v === undefined ? '' : '<v>' + x(c.v) + '</v>') + '</c>';
-        } else if (c.v === null || c.v === undefined || c.v === '') {
-          rowCells += '<c r="' + ref + '" s="' + s + '"/>';
-        } else if (typeof c.v === 'number') {
-          rowCells += '<c r="' + ref + '" s="' + s + '"><v>' + c.v + '</v></c>';
-        } else {
-          rowCells += '<c r="' + ref + '" s="' + s + '" t="inlineStr"><is><t xml:space="preserve">' + x(c.v) + '</t></is></c>';
-        }
-      }
-      rowsXml += '<row r="' + rr + '"' + (heights[rr] ? ' ht="' + heights[rr] + '" customHeight="1"' : '') + '>' + rowCells + '</row>';
-    }
-    var widths = [14, 34, 10, 10, 10, 10, 10, 10, 26, 26];
-    var sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
-      '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:J' + maxRow + '"/>' +
-      '<sheetViews><sheetView workbookViewId="0" showGridLines="0" zoomScale="100"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
-      '<sheetFormatPr defaultRowHeight="16.5"/>' +
-      '<cols>' + widths.map(function (w, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; }).join('') + '</cols>' +
-      '<sheetData>' + rowsXml + '</sheetData>' +
-      '<mergeCells count="' + merges.length + '">' + merges.map(function (mm) { return '<mergeCell ref="' + mm + '"/>'; }).join('') + '</mergeCells>' +
-      '<printOptions horizontalCentered="1"/>' +
-      '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>' +
-      '<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>' +
-      '</worksheet>';
+    var sheet = sheetXml(cells, merges, heights, COLS, [14, 34, 10, 10, 10, 10, 10, 10, 26, 26], maxRow, 3, S);
+    var sheet2Info = buildDetail(data, r, S, year);
 
-    var sheetName = '자율성과지표 현황';
+    var sheetName = '자율성과지표 현황', sheet2Name = '성과지표 세부현황';
     var enc = new TextEncoder();
     var files = [
-      { name: '[Content_Types].xml', xml: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>' },
+      { name: '[Content_Types].xml', xml: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>' },
       { name: '_rels/.rels', xml: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
-      { name: 'xl/workbook.xml', xml: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets><sheet name="' + x(sheetName) + '" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">\'' + x(sheetName) + '\'!$A$1:$J$' + maxRow + '</definedName></definedNames><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>' },
-      { name: 'xl/_rels/workbook.xml.rels', xml: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
+      { name: 'xl/workbook.xml', xml: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets><sheet name="' + x(sheetName) + '" sheetId="1" r:id="rId1"/><sheet name="' + x(sheet2Name) + '" sheetId="2" r:id="rId3"/></sheets><definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">\'' + x(sheetName) + '\'!$A$1:$J$' + maxRow + '</definedName><definedName name="_xlnm.Print_Area" localSheetId="1">\'' + x(sheet2Name) + '\'!$A$1:$G$' + sheet2Info.maxRow + '</definedName></definedNames><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>' },
+      { name: 'xl/_rels/workbook.xml.rels', xml: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>' },
       { name: 'xl/worksheets/sheet1.xml', xml: sheet },
+      { name: 'xl/worksheets/sheet2.xml', xml: sheet2Info.xml },
       { name: 'xl/styles.xml', xml: S.xml() }
     ].map(function (f) { return { name: f.name, data: enc.encode(f.xml) }; });
     return { blob: zip(files), year: year };
