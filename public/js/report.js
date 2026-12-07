@@ -33,27 +33,29 @@
       pending: pending, missing: missing, top: byProg[0], bottom: byProg[byProg.length - 1], now: now };
   }
 
-  /* ---------- 보고서 작성: 결과보고 문체로 요약 ---------- */
-  function chartSvg(indices) { // 혁신지수별 달성률 막대그래프
-    var w = 360, h = 190, left = 34, bottom = 150, top = 26, bw = 46, gap = (w - left - 10 - bw * indices.length) / indices.length;
-    var max = Math.max(100, Math.ceil(Math.max.apply(null, indices.map(function (ix) { return ix.prog || 0; })) / 20) * 20);
-    var y = function (v) { return bottom - (bottom - top) * Math.min(v, max) / max; };
-    var g = '';
-    for (var t = 0; t <= max; t += max / 5) {
-      g += '<line x1="' + left + '" x2="' + (w - 6) + '" y1="' + y(t) + '" y2="' + y(t) + '" stroke="#D9D9D9" stroke-width="1"/>' +
-        '<text x="' + (left - 6) + '" y="' + (y(t) + 4) + '" font-size="10" text-anchor="end" fill="#555">' + t.toFixed(1) + '</text>';
-    }
-    indices.forEach(function (ix, n) {
-      var x = left + gap / 2 + n * (bw + gap), v = ix.prog || 0;
-      g += '<rect x="' + x + '" y="' + y(v) + '" width="' + bw + '" height="' + (bottom - y(v)) + '" fill="#4472C4"/>' +
-        '<text x="' + (x + bw / 2) + '" y="' + (y(v) - 5) + '" font-size="12" font-weight="700" text-anchor="middle" fill="#222">' + v.toFixed(1) + '</text>' +
-        '<text x="' + (x + bw / 2) + '" y="' + (bottom + 16) + '" font-size="11" text-anchor="middle" fill="#222">' + esc(ix.name.replace(/혁신지수$/, '')) + '</text>';
-    });
-    return '<svg viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="혁신지수별 달성률"><text x="' + (w / 2) + '" y="16" font-size="15" font-weight="700" text-anchor="middle" fill="#404040">성과지표 달성률</text>' + g + '</svg>';
+  /* ---------- 보고서 작성: 학교 결과보고(기안문) 형식 ---------- */
+  function gaugeSvg(name, v) { // 반원 게이지 (남색 채움 · 회색 바탕 · 노란 바늘), 150%를 끝으로
+    var w = 200, h = 128, cx = 100, cy = 110, r0 = 86, r1 = 46, max = 150;
+    var p = Math.max(0, Math.min((v || 0) / max, 1)), ang = Math.PI * (1 - p);
+    var pt = function (rad, a) { return (cx + rad * Math.cos(a)).toFixed(1) + ' ' + (cy - rad * Math.sin(a)).toFixed(1); };
+    var arc = function (a0, a1, col) {
+      var large = a0 - a1 > Math.PI ? 1 : 0;
+      return '<path d="M' + pt(r0, a0) + ' A' + r0 + ' ' + r0 + ' 0 ' + large + ' 1 ' + pt(r0, a1) + ' L' + pt(r1, a1) + ' A' + r1 + ' ' + r1 + ' 0 ' + large + ' 0 ' + pt(r1, a0) + ' Z" fill="' + col + '"/>';
+    };
+    return '<svg viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="' + esc(name) + ' 달성률 ' + (v === null ? '-' : v.toFixed(1)) + '">' +
+      '<text x="100" y="12" font-size="11" text-anchor="middle" fill="#404040">' + esc(name) + ' 달성률</text>' +
+      arc(Math.PI, 0.0001, '#D9D9D9') + (p > 0 ? arc(Math.PI, Math.max(ang, 0.0001), '#203864') : '') +
+      '<line x1="' + pt(r1 - 6, ang) .replace(' ', '" y1="') + '" x2="' + pt(r0 + 4, ang).replace(' ', '" y2="') + '" stroke="#FFC000" stroke-width="4"/>' +
+      '<text x="100" y="' + (cy + 2) + '" font-size="19" font-weight="700" text-anchor="middle" fill="#111">' + (v === null ? '-' : v.toFixed(1)) + '</text></svg>';
+  }
+  function heat(it) { // 달성률 색 (결과보고 표와 같은 계열)
+    if (it.state !== 'actual' || it.prog === null) return '#FFD966';
+    var v = it.prog;
+    return v >= 150 ? '#00B050' : v >= 100 ? '#92D050' : v >= 95 ? '#A9D08E' : v >= 85 ? '#FFD966' : v >= 75 ? '#F4B183' : '#FF5B2E';
   }
 
   function build(data) {
-    var now = new Date(), a = analyze(data, now), m = a.m, o = a.r.overall;
+    var now = new Date(), a = analyze(data, now), m = a.m;
     var written = K.clockText(now).replace(/:\d\d KST$/, '');
     var year = String(m.periodStart || '').slice(0, 4);
     var q = K.quarterOf(m, m.asOfDate);
@@ -61,58 +63,75 @@
     var startMon = Number(String(m.periodStart || '').split('-')[1] || 3);
     var asMon = Number(String(m.asOfDate || '').split('-')[1] || 0);
     var asYear = String(m.asOfDate || '').slice(0, 4);
-    var subject = '[혁신지원사업단] ' + year + '학년도 자율성과지표 ' + qLabel + ' 모니터링 요약';
+    var subject = '[혁신]' + year + '학년도 전문대학 혁신지원사업 ' + qLabel + ' 모니터링 및 분석 결과보고';
     var el = K.elapsedRatio(m);
     var an = K.reportAnalysis(a.r, m, el);
     var summary = K.reportSummary(a.r, m);
-    var period = year + '학년도 ' + qLabel + '(' + year + '년 ' + startMon + '월 ~ ' + (asYear && asYear !== year ? asYear + '년 ' : '') + asMon + '월 누적)';
-    var sideNotes = [];
-    sideNotes.push(asMon + '월 말 4개 핵심지표 평균 달성률(지수별 100% 상한)은 ' + pctS(o.prog) + '로, ' +
-      (a.elapsed > 0 ? '기간 경과율(' + pctS(a.elapsed) + ') ' + (o.prog >= a.elapsed ? '이상으로 계획에 따라 추진되고 있음' : '대비 낮아 집중 관리가 필요함') : '\'' + o.band.label + '\' 수준임'));
-    sideNotes.push(a.top.name + '(' + p1(a.top.prog) + ')' + josa(a.top.name, '이', '가') + ' 가장 높고, ' + a.bottom.name + '(' + p1(a.bottom.prog) + ')' + josa(a.bottom.name, '이', '가') + ' 가장 낮게 나타남');
-    if (a.pending.length || a.missing.length) sideNotes.push('측정 전·미입력 지표 ' + (a.pending.length + a.missing.length) + '개가 포함된 잠정치로, 확정 실적 반영 시 달라질 수 있음');
+    var period = year + '학년도 ' + qLabel + ' 누적(' + year + '. ' + startMon + '. ~ ' + (asYear && asYear !== year ? asYear + '. ' : '') + asMon + '.)';
+    var refs = String(m.reportRefs || '').split(/\n+/).map(function (x) { return x.trim(); }).filter(Boolean);
+    var KO = '가나다라마바사아자차카타파하';
 
     var h = '<div class="gd">';
-    h += '<header class="gd-head"><img src="img/logo.png" alt="계명문화대학교"><div>' +
-      '<h2 id="reportTitle">' + esc(year) + '학년도 자율성과지표 ' + esc(qLabel) + ' 모니터링 요약</h2>' +
-      '<p class="gd-sub">모니터링 기간 ' + esc(period.replace(/^\d+학년도 \S+\(/, '').replace(/\)$/, '')) + ' · 자료 ' + esc(m.dataBasis) + ' · 작성 ' + esc(written) + '</p></div></header>';
+    h += '<header class="gd-top"><img src="img/logo.png" alt="계명문화대학교"><h2 id="reportTitle">' + esc(m.university || '계명문화대학교') + '</h2><span class="gd-ick">전문대학혁신지원사업</span></header>';
+    h += '<table class="gd-meta"><tbody>' +
+      '<tr><th scope="row">수&nbsp;&nbsp;신</th><td>내부결재</td></tr>' +
+      '<tr><th scope="row">(경유)</th><td></td></tr>' +
+      '<tr class="gd-subject"><th scope="row">제&nbsp;&nbsp;목</th><td>' + esc(subject) + '</td></tr></tbody></table>';
+    var n = 1;
+    h += '<div class="gd-body">';
+    if (refs.length) {
+      h += '<p>' + (n++) + '. 관련</p>' + refs.map(function (x, k) { return '<p class="l1">' + KO.charAt(k) + '. ' + esc(x) + '</p>'; }).join('') + '<p class="gd-gap"></p>';
+    }
+    h += '<p>' + (n++) + '. ' + esc(year) + '학년도 전문대학 혁신지원사업 ' + esc(qLabel) + ' 모니터링 및 분석결과를 다음과 같이 보고합니다.</p>';
+    h += '<p class="l1">가. 목적 : 혁신지원사업의 성과지표 시각화를 통한 체계적 성과관리 기반 강화</p>';
+    h += '<p class="l1">나. 개요</p>' +
+      '<p class="l2">1) 데이터 : 부서별 성과지표 실적 입력 자료(성과관리 시스템, ' + esc(m.dataBasis) + ') 및 성과 지표 달성현황 등</p>' +
+      '<p class="l2">2) 모니터링 기간 : ' + esc(period) + '</p>';
+    h += '<p class="l1">다. 모니터링 내용</p><p class="l2">1) 성과지표 달성률 현황 및 분석</p>';
+    h += '<div class="gd-gauges">' + a.r.indices.map(function (ix) { return '<div>' + gaugeSvg(ix.name, ix.prog) + '</div>'; }).join('') + '</div>';
 
-    h += '<h3>1. 성과지표 달성률 현황</h3>';
-    h += '<div class="gd-box"><div class="gd-chart">' + chartSvg(a.r.indices) + '</div><div class="gd-side">' +
-      sideNotes.map(function (t) { return '<p>- ' + esc(t) + '</p>'; }).join('') + '</div></div>';
-    h += '<p class="l3">- 성과지표 달성률 요약 : ' + esc(summary) + '</p>';
-
-    h += '<h3>2. 세부성과지표 달성현황 분석</h3>';
-    h += an.lines.map(function (t) { return '<p class="l4">○ ' + esc(t) + '</p>'; }).join('');
-
-    h += '<h3>3. 세부성과지표 달성현황 <span>(' + esc(K.dotDate(m.asOfDate)) + ' 기준)</span></h3>';
-    h += '<table class="gd-table"><thead><tr><th scope="col">혁신지수</th><th scope="col">세부성과지표</th><th scope="col">' + esc(year) + ' 목표</th><th scope="col">실적</th><th scope="col">달성률</th><th scope="col">관리부서</th></tr></thead><tbody>';
+    h += '<table class="gd-table gd-heat"><thead><tr><th scope="col">지표명</th><th scope="col">세부지수</th><th scope="col">' + esc(year) + ' 목표</th><th scope="col">현재값</th><th scope="col">' + esc(asMon) + '월 달성률</th></tr></thead><tbody>';
     a.r.indices.forEach(function (ix) {
       ix.items.forEach(function (it, k) {
-        var rate = it.state === 'pending' ? '측정 전' : it.state === 'missing' ? '미입력' : pctS(it.prog);
-        h += '<tr>' + (k === 0 ? '<th scope="rowgroup" rowspan="' + ix.items.length + '">' + esc(ix.name) + '<br><span>' + p1(ix.prog) + '%</span></th>' : '') +
-          '<td>' + esc(it.name) + '</td><td class="r">' + esc(fmt(it.targets.y2)) + esc(it.unit) + '</td>' +
-          '<td class="r">' + (it.current === null || it.current === undefined ? '-' : esc(fmt(it.current)) + esc(it.unit)) + '</td>' +
-          '<td class="r' + (it.state === 'actual' && it.prog < 50 ? ' low' : '') + '">' + esc(rate) + '</td><td>' + esc(it.dept) + '</td></tr>';
+        var rate = it.state === 'actual' && it.prog !== null ? it.prog.toFixed(1) : (it.state === 'pending' ? '측정 전' : '미입력');
+        h += '<tr>' + (k === 0 ? '<th scope="rowgroup" rowspan="' + ix.items.length + '">' + esc(ix.name) + '</th>' : '') +
+          '<td>' + esc(it.name) + '(' + esc(it.unit) + ')</td><td class="r">' + esc(fmt(it.targets.y2)) + '</td>' +
+          '<td class="r">' + (it.current === null || it.current === undefined || it.state === 'missing' ? '-' : esc(fmt(it.current))) + '</td>' +
+          '<td class="r heat" style="background:' + heat(it) + ' !important">' + esc(rate) + '</td></tr>';
       });
     });
     h += '</tbody></table>';
-    h += '<p class="gd-note">성과관리 시스템 자료로 자동 작성한 요약입니다. 보고 전 수치와 문구를 확인해 주세요.</p>';
+    h += '<p class="l3">- 성과지표 달성률 요약 : ' + esc(summary) + '</p>';
+    h += '<p class="l3">- 세부성과지표 달성현황 분석</p>';
+    h += an.lines.map(function (t) { return '<p class="l4">○ ' + esc(t) + '</p>'; }).join('');
+    h += '<p class="gd-end">붙임 : ' + esc(year) + '학년도 전문대학 혁신지원사업 ' + esc(qLabel) + ' 모니터링 내용 1부.&nbsp;&nbsp;끝.</p>';
+    h += '</div>';
+    h += '<table class="gd-sign"><tbody><tr><th scope="row">★담당</th><td></td><th scope="row">행정책임</th><td></td><th scope="row">IR센터장</th><td></td></tr></tbody></table>';
+    h += '<div class="gd-foot"><p>협조자</p><p>시행 IR센터-&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;(&nbsp;' + esc(K.clockText(now).slice(0, 10)) + '.&nbsp;)&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;접수</p>' +
+      '<p>우&nbsp;&nbsp;&nbsp;대구광역시 달서구 달서대로 675 / http://www.kmcu.ac.kr</p>' +
+      '<p>전화&nbsp;&nbsp;053-589-7665&nbsp;&nbsp;&nbsp;&nbsp;전송&nbsp;&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;공개</p></div>';
+    h += '<p class="gd-note">성과관리 시스템 자료로 ' + esc(written) + '에 자동 작성한 초안입니다. 결재 상신 전 수치와 문구를 확인해 주세요.</p>';
     h += '</div>';
 
     /* 메일·메신저용 텍스트 */
     var t = [];
-    t.push(subject);
-    t.push('자료 ' + m.dataBasis + ', 작성 ' + written);
+    t.push('제목 : ' + subject);
     t.push('');
-    t.push('1. 성과지표 달성률 현황');
-    sideNotes.forEach(function (x) { t.push('  - ' + x); });
-    t.push('  - 성과지표 달성률 요약 : ' + summary);
+    var tn = 1;
+    if (refs.length) { t.push((tn++) + '. 관련'); refs.forEach(function (x, k) { t.push('  ' + KO.charAt(k) + '. ' + x); }); }
+    t.push((tn++) + '. ' + year + '학년도 전문대학 혁신지원사업 ' + qLabel + ' 모니터링 및 분석결과를 다음과 같이 보고합니다.');
+    t.push('  가. 목적 : 혁신지원사업의 성과지표 시각화를 통한 체계적 성과관리 기반 강화');
+    t.push('  나. 개요');
+    t.push('    1) 데이터 : 부서별 성과지표 실적 입력 자료(성과관리 시스템, ' + m.dataBasis + ') 및 성과 지표 달성현황 등');
+    t.push('    2) 모니터링 기간 : ' + period);
+    t.push('  다. 모니터링 내용');
+    t.push('    1) 성과지표 달성률 현황 및 분석');
+    t.push('      - 성과지표 달성률 요약 : ' + summary);
+    t.push('      - 세부성과지표 달성현황 분석');
+    an.lines.forEach(function (x) { t.push('        ○ ' + x); });
     t.push('');
-    t.push('2. 세부성과지표 달성현황 분석');
-    an.lines.forEach(function (x) { t.push('  ○ ' + x); });
-    if (location.protocol !== 'file:') { t.push(''); t.push('성과관리 시스템: ' + location.origin + location.pathname.replace(/[^/]*$/, '')); }
-    t.push('※ 성과관리 시스템 자료로 자동 작성한 요약입니다.');
+    t.push('붙임 : ' + year + '학년도 전문대학 혁신지원사업 ' + qLabel + ' 모니터링 내용 1부. 끝.');
+    t.push('※ 성과관리 시스템 자료로 자동 작성한 초안입니다.');
 
     return { html: h, text: t.join('\n'), subject: subject };
   }
@@ -212,7 +231,7 @@
       var blob = new Blob(['﻿' + current.text.replace(/\n/g, '\r\n')], { type: 'text/plain;charset=utf-8' });
       var link = document.createElement('a');
       link.href = URL.createObjectURL(blob);
-      link.download = '성과지표_모니터링_요약_' + K.clockText(new Date()).slice(0, 10).replace(/\./g, '') + '.txt';
+      link.download = '성과지표_모니터링_결과보고_' + K.clockText(new Date()).slice(0, 10).replace(/\./g, '') + '.txt';
       document.body.appendChild(link); link.click(); link.remove();
       setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
       menu.hidden = true;

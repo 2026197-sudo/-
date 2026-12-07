@@ -392,7 +392,13 @@
     var weak = measured.filter(function (it) { return it.prog < 60 || (el !== null && it.prog < el); });
     var lines = [];
 
-    if (measured.length) {
+    var over = measured.filter(function (it) { return it.prog >= 100; });
+    var near = measured.filter(function (it) { return it.prog >= 95 && it.prog < 100; });
+    if (over.length) lines.push("'" + over.map(itemName).join(', ') + "' 해당 지표들은 목표 대비 안정적으로 초과달성함");
+    near.forEach(function (it) {
+      lines.push(quote(it).replace(/는$|은$/, '') + '의 경우 달성률이 ' + it.prog.toFixed(1) + '%로서 목표대비 ' + (it.prog - 100).toFixed(1) + '%p이지만 안정적인 달성률로 나타남');
+    });
+    if (measured.length && !over.length && !near.length) {
       var onTrack = measured.filter(function (it) { return el === null || it.prog >= el; }).length;
       lines.push('사업추진에 따른 실적이 반영되어 측정 지표 ' + measured.length + '개 중 ' + onTrack + '개가 ' +
         (el !== null ? '기간 경과율(' + el.toFixed(1) + '%) 이상의 달성률을 보임' : '계획에 따라 추진되고 있음'));
@@ -414,7 +420,7 @@
     });
     var ext = all.filter(function (it) { return EXTERNAL.indexOf(it.id) >= 0 && it.state === 'actual' && it.prog !== null && (it.prog < 60 || (el !== null && it.prog < el)); });
     if (ext.length) {
-      lines.push(ext.map(itemName).join(', ') + ' 등 외부 연계 기반 지표에서 개선 필요성이 확인됨에 따라, 향후 관련 프로그램의 참여 확대와 운영 전략 보완이 필요할 것으로 판단됨');
+      lines.push(ext.map(itemName).join(', ') + ' 등 외부 연계 기반 지표에서 개선 필요성이 확인되므로 향후 관련 프로그램의 참여 확대와 운영 전략 보완이 필요할 것으로 사료됨');
     }
     if (weak.length) lines.push('일부 지표의 낮은 달성률을 보완하기 위해 미추진·추진 중인 사업의 이행상황을 지속적으로 점검하고 참여 독려를 강화할 필요가 있음');
     var q = quarterOf(meta || {}, meta && meta.asOfDate);
