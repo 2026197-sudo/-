@@ -90,14 +90,36 @@
     h += '<p class="l1">다. 모니터링 내용</p><p class="l2">1) 성과지표 달성률 현황 및 분석</p>';
     h += '<div class="gd-gauges">' + a.r.indices.map(function (ix) { return '<div>' + gaugeSvg(ix.name, ix.prog) + '</div>'; }).join('') + '</div>';
 
-    h += '<table class="gd-table gd-heat"><thead><tr><th scope="col">지표명</th><th scope="col">세부지수</th><th scope="col">' + esc(year) + ' 목표</th><th scope="col">현재값</th><th scope="col">' + esc(asMon) + '월 달성률</th></tr></thead><tbody>';
+    /* 분기 세 달의 달성률 표 (결과보고 표와 같은 색) */
+    var months = [];
+    if (q) for (var mi = 0; mi < 3; mi++) {
+      var mm = q.m1 + mi, yy = Number(year) + (mm > 12 ? 1 : 0);
+      if (mm > 12) mm -= 12;
+      months.push({ ym: yy + '-' + (mm < 10 ? '0' : '') + mm, label: mm + '월' });
+    }
+    var asYm = String(m.asOfDate || '').slice(0, 7), monthly = data.monthly || {};
+    var rateOf = function (it, ym) {
+      var t2 = K.num(it.targets.y2);
+      if (ym === asYm) { var c = it.state === 'missing' ? null : K.num(it.current); return c === null || !t2 ? null : c / t2 * 100; }
+      var mo = monthly[ym];
+      if (!mo) return null;
+      if (mo.rate && typeof mo.rate[it.id] === 'number') return mo.rate[it.id];
+      var v = mo.cur ? K.num(mo.cur[it.id]) : null;
+      return v === null || !t2 ? null : v / t2 * 100;
+    };
+    var heatV = function (v) {
+      return v === null ? '#FFFFFF' : v >= 200 ? '#00B050' : v >= 100 ? '#92D050' : v >= 95 ? '#A9D08E' : v >= 85 ? '#FFCC33' : v >= 75 ? '#FF9933' : '#FF5B2E';
+    };
+    h += '<table class="gd-table gd-heat"><thead><tr><th scope="col">지표명</th><th scope="col">세부지수</th>' +
+      months.map(function (mo) { return '<th scope="col">' + esc(mo.label) + '</th>'; }).join('') + '</tr></thead><tbody>';
     a.r.indices.forEach(function (ix) {
       ix.items.forEach(function (it, k) {
-        var rate = it.state === 'actual' && it.prog !== null ? it.prog.toFixed(1) : (it.state === 'pending' ? '측정 전' : '미입력');
         h += '<tr>' + (k === 0 ? '<th scope="rowgroup" rowspan="' + ix.items.length + '">' + esc(ix.name) + '</th>' : '') +
-          '<td>' + esc(it.name) + '(' + esc(it.unit) + ')</td><td class="r">' + esc(fmt(it.targets.y2)) + '</td>' +
-          '<td class="r">' + (it.current === null || it.current === undefined || it.state === 'missing' ? '-' : esc(fmt(it.current))) + '</td>' +
-          '<td class="r heat" style="background:' + heat(it) + ' !important">' + esc(rate) + '</td></tr>';
+          '<td>' + esc(it.name) + '(' + esc(it.unit) + ')</td>' +
+          months.map(function (mo) {
+            var v = rateOf(it, mo.ym);
+            return '<td class="r heat" style="background:' + heatV(v) + ' !important">' + (v === null ? '-' : v.toFixed(1)) + '</td>';
+          }).join('') + '</tr>';
       });
     });
     h += '</tbody></table>';

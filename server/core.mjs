@@ -26,6 +26,7 @@
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import seed from "./seed.mjs";
 import { migrateSubs, applySubs, mergeEvidence, fixNames, fixR2Dept } from "./subs.mjs";
+import { seedMonthly, snapshotMonth } from "./monthly.mjs";
 
 const KEY_CURRENT = "current";
 const KEY_INDEX = "history-index";
@@ -104,6 +105,7 @@ async function readCurrent(store) {
   mergeEvidence(doc); // 문서번호(증빙)는 비고 칸에 합쳐 씀
   fixNames(doc); // 담당자 이름 정정
   fixR2Dept(doc); // 자원 공유·협력 관리부서 원래대로 (학사운영팀 포함)
+  seedMonthly(doc); // 결과보고의 9~11월 달성률
   return doc;
 }
 async function readIndex(store) {
@@ -434,6 +436,7 @@ export async function handle(req, { store, ip, path: forcedPath, platform }) {
       if (!counted.length) return json(400, { error: "담당 부서에 해당하는 지표가 없습니다." });
       current.meta.updatedAt = kstIso();
       current.meta.updatedBy = `${me.name} (${myDepts.join(', ')}, 변경사항 없음 확인)`;
+      snapshotMonth(current);
       await store.setJSON(KEY_CURRENT, current);
       return json(200, { ok: true, counted, depts: myDepts, updatedAt: current.meta.updatedAt });
     }
@@ -455,6 +458,7 @@ export async function handle(req, { store, ip, path: forcedPath, platform }) {
         const backupId = changed.length ? await archive(store, current, "저장 전 자료") : null;
         next.meta.updatedAt = kstIso();
         next.meta.updatedBy = `${me.name} (${me.dept})`;
+        snapshotMonth(next);
         await store.setJSON(KEY_CURRENT, next);
         return json(200, { ok: true, changed, backup: backupId, updatedAt: next.meta.updatedAt });
       }
@@ -483,6 +487,8 @@ export async function handle(req, { store, ip, path: forcedPath, platform }) {
       markInputs(doc, [...new Set(splitDepts(me.dept).concat(splitDepts(asDept)))], me.name, stamp, (d) => `${me.name} (${d})`);
       doc.meta.updatedAt = kstIso();
       doc.meta.updatedBy = adminName;
+      if (!doc.monthly && current.monthly) doc.monthly = current.monthly;
+      snapshotMonth(doc);
       await store.setJSON(KEY_CURRENT, doc);
       return json(200, { ok: true, backup: backupId, updatedAt: doc.meta.updatedAt });
     }
