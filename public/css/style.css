@@ -782,3 +782,12 @@ table.sub-table { min-width: 760px; font-size: 13px; border: 1px solid var(--div
 .dept-grid .dept-card { margin-bottom: 0; display: flex; flex-direction: column; height: 100%; }
 @media (max-width: 1080px) { .dept-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .dept-grid { grid-template-columns: 1fr; } }
+
+/* 요약보고서(기안문) 게이지·색 표 */
+.gd-ick { justify-self: end; font-size: 11px; font-weight: 700; color: #C00000; letter-spacing: .02em; }
+.gd-gauges { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 8px 0 10px; }
+.gd-gauges svg { display: block; width: 100%; height: auto; }
+.gd-heat td.heat { font-weight: 700; color: #111111 !important; text-align: center; }
+.gd-heat tbody th { font-size: 12.5px; }
+@media (max-width: 760px) { .gd-gauges { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media print { .gd-heat td.heat { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .gd-gauges { break-inside: avoid; } }
